@@ -1,3 +1,5 @@
+require('dotenv').config();
+
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
@@ -6,12 +8,32 @@ const authRoutes = require('./routes/auth').router;
 const analysisRoutes = require('./routes/analysis');
 const { router: adminRoutes } = require('./routes/admin');
 const savedPatentsRoutes = require('./routes/savedPatents');
+const activityRoutes = require('./routes/activity');
+const { logActivity } = require('./utils/logger');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
 // Middleware
 app.use(cors());
+
+// Record API requests as audit events without storing request bodies, tokens, or query strings.
+app.use((req, res, next) => {
+  if (
+    req.method === 'OPTIONS' ||
+    !req.path.startsWith('/api/') ||
+    req.path === '/api/health' ||
+    req.path === '/api/activity/page-view' ||
+    (req.method === 'GET' && req.path === '/api/admin/logs')
+  ) return next();
+  res.once('finish', () => {
+    const level = res.statusCode >= 500 ? 'ERROR' : res.statusCode >= 400 ? 'WARNING' : 'INFO';
+    const route = req.path.slice(0, 180);
+    const message = `API ${req.method} ${route} completed with HTTP ${res.statusCode}.`;
+    void logActivity(level, message, req.user?.id || null);
+  });
+  next();
+});
 app.use(express.json());
 
 // Mount API Routes
@@ -19,6 +41,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/analysis', analysisRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/saved-patents', savedPatentsRoutes);
+app.use('/api/activity', activityRoutes);
 
 // Health check
 app.get('/health', (req, res) => {

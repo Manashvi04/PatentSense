@@ -1,0 +1,106 @@
+SAMPLE PATENT DISCLOSURE — FICTIONAL TEST DATA
+For testing PatentSense upload and form workflows only. This is not a real patent,
+not legal advice, and not a representation that the invention is novel.
+
+TITLE
+Adaptive Solar-Powered Irrigation Controller Using Predictive Soil Moisture Zones
+
+ABSTRACT
+An irrigation control system uses a solar-powered field unit to estimate short-term
+water demand across multiple crop zones. Each zone contains soil-moisture sensors,
+and the field unit receives local temperature, humidity, and precipitation
+measurements. A controller combines the measurements with a crop-stage profile and
+a water-retention model to estimate when each zone will fall below its configured
+moisture range. The controller schedules a pump and independently addressable
+valves so that water is delivered before the estimated threshold is crossed. A
+buffered energy model delays non-urgent irrigation when stored battery energy is
+low, while preserving a minimum watering schedule for zones designated as
+priority zones. Sensor readings and completed watering events are stored locally
+during network outages and synchronized when a connection becomes available. The
+system therefore coordinates irrigation timing, zone-level demand, and available
+solar energy without requiring a continuous cloud connection.
+
+TECHNICAL FIELD
+This disclosure relates to agricultural irrigation controls, distributed
+environmental sensing, and energy-aware scheduling of water delivery equipment.
+
+BACKGROUND
+Conventional irrigation timers commonly apply water at fixed intervals or use a
+single moisture reading for an entire field. Such approaches may water one area
+too early while another area remains dry. Remote control systems can also depend
+on a continuous network connection and may not account for limited energy from a
+small solar-powered installation. A need exists for a controller that estimates
+zone-specific demand, schedules available water and energy, and continues
+operating during temporary loss of network access.
+
+SUMMARY
+In one example, a field controller receives measurements from a plurality of
+soil-moisture sensors and environmental sensors. The controller assigns each
+sensor to an irrigation zone, estimates a future moisture value for each zone,
+and selects a watering interval based on a crop-stage profile and a stored water
+retention parameter. A solar charging circuit and battery provide power to the
+controller, sensors, pump, and valves. When the estimated battery reserve is
+below a threshold, the controller prioritizes designated zones and delays
+watering in other zones until the reserve recovers or the estimated moisture
+approaches a lower safety limit. The controller records sensor measurements,
+valve states, and pump operation in local non-volatile storage.
+
+DETAILED DESCRIPTION
+The system includes a weatherproof controller housing, a photovoltaic panel, a
+rechargeable battery, a pump interface, and a valve manifold. Soil-moisture
+sensors are installed at selected depths in separate crop zones. An ambient
+sensor measures temperature and relative humidity, while an optional rain sensor
+reports recent precipitation. The controller samples the sensors at a configured
+interval and associates each reading with a zone identifier and timestamp.
+
+For each zone, the controller maintains a target moisture range, crop-stage
+profile, estimated soil water retention, and priority value. The controller
+filters sensor readings to reduce the effect of isolated spikes, then estimates
+the time at which the measured moisture is expected to cross the lower boundary
+of the target range. The estimate may use recent moisture change, local
+temperature, humidity, and detected rainfall. A scheduling routine ranks zones
+by estimated time to threshold and priority value, and assigns watering windows
+subject to pump capacity, valve availability, and a minimum battery reserve.
+
+During a watering window, the controller opens the valve for a selected zone and
+activates the pump. It records the start time, stop time, zone identifier, and
+available flow measurement. After watering, the controller samples the associated
+moisture sensor again and updates the zone's retention estimate. If a sensor
+reading is unavailable, the controller records the condition and applies the
+configured fallback schedule for that zone rather than treating missing data as
+a zero-moisture measurement.
+
+The controller stores configuration and event records locally. If a wireless
+connection is unavailable, scheduling continues using the latest stored
+configuration. When connectivity resumes, event records may be synchronized to
+a remote monitoring service. Remote monitoring is optional and is not required
+for local sensing, scheduling, pump control, or valve control.
+
+EXAMPLE CLAIMS
+1. An irrigation control system comprising: a plurality of soil-moisture sensors
+   assigned to respective irrigation zones; an environmental sensor; a solar
+   charging circuit and rechargeable battery; a pump interface; a plurality of
+   independently controllable valves; and a controller configured to estimate,
+   for each irrigation zone, a time at which soil moisture will cross a zone
+   threshold, rank the irrigation zones using the estimated times and stored
+   priority values, and schedule operation of the pump interface and the valves
+   subject to a battery reserve condition.
+
+2. The system of claim 1, wherein the controller delays watering for a
+   non-priority zone when stored battery energy is below the battery reserve
+   condition and continues watering a priority zone when the zone threshold is
+   reached.
+
+3. The system of claim 1, wherein the controller stores sensor measurements and
+   watering event records in local non-volatile storage and continues the
+   scheduling while a network connection is unavailable.
+
+4. The system of claim 1, wherein the controller updates a water-retention
+   parameter for an irrigation zone based on a moisture measurement obtained
+   after a watering event.
+
+5. A computer-implemented method comprising receiving zone-specific moisture
+   measurements, estimating future moisture values using environmental
+   measurements and a crop-stage profile, ranking irrigation zones by estimated
+   time to a moisture threshold, selecting a watering window based on available
+   battery energy and zone priority, and recording the watering event locally.

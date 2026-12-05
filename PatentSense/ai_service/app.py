@@ -1,5 +1,9 @@
+import os
+
 import faiss
 import numpy as np
+from flask import Flask, jsonify, request
+from flask_cors import CORS
 
 # Helper to build FAISS index from candidate documents
 def build_faiss_index(candidates):
@@ -30,7 +34,8 @@ try:
     print("AI Service: Successfully loaded all-MiniLM-L6-v2 model.")
 except Exception as e:
     MODEL_LOADED = False
-    print(f"AI Service WARNING: Sentence Transformers load failed ({str(e)}). Running in fallback/simulation mode.")
+    model = None
+    print(f"AI Service WARNING: Sentence Transformers load failed ({str(e)}). Health checks remain available; similarity requests will return HTTP 503.")
 
 app = Flask(__name__)
 CORS(app)
@@ -40,7 +45,7 @@ def health():
     return jsonify({
         "status": "healthy",
         "model_loaded": MODEL_LOADED,
-        "model_name": "all-MiniLM-L6-v2" if MODEL_LOADED else "simulation-fallback"
+        "model_name": "all-MiniLM-L6-v2" if MODEL_LOADED else None
     })
 
 def compute_cosine_similarity(vec1, vec2):
@@ -53,6 +58,9 @@ def compute_cosine_similarity(vec1, vec2):
 
 @app.route('/api/similarity', methods=['POST'])
 def similarity():
+    if not MODEL_LOADED:
+        return jsonify({"error": "Sentence Transformers model is unavailable; similarity analysis cannot run."}), 503
+
     data = request.json
     if not data:
         return jsonify({"error": "Request body is empty"}), 400
@@ -88,8 +96,9 @@ def similarity():
         # Compute query embedding (concatenated fields)
         q_text = f"{q_title} {q_abs} {q_desc}"
         q_emb = model.encode([q_text], convert_to_numpy=True)
-        # Search top K matches (e.g., 5)
-        k = min(5, len(candidates))
+        # Analysis may request all candidates so a user's selected reference can
+        # be scored even when it is outside the default top-five search results.
+        k = len(candidates) if data.get('includeAll') else min(5, len(candidates))
         distances, indices = index.search(q_emb, k)
         for dist, idx in zip(distances[0], indices[0]):
             cand = candidates[idx]
@@ -110,5 +119,6 @@ def similarity():
         return jsonify({"error": str(e)}), 500
 
 if __name__ == '__main__':
-    port = int(os.environ.get('PORT', 8000))
-    app.run(host='0.0.0.0', port=port, debug=True)
+    port = int(os.environ.get('PORT', 5001))
+    debug_mode = os.environ.get('FLASK_DEBUG', '').strip() == '1'
+    app.run(host='0.0.0.0', port=port, debug=debug_mode, use_reloader=False)

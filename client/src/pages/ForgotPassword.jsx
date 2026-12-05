@@ -3,20 +3,29 @@ import { Link } from 'react-router-dom';
 import Input from '../components/Input';
 import Button from '../components/Button';
 import { Sparkles, Mail, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { authAPI } from '../utils/api';
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [confirmation, setConfirmation] = useState('');
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!email) return;
+    setError('');
     setLoading(true);
-    setTimeout(() => {
+    try {
+      const response = await authAPI.requestPasswordReset(email);
+      setConfirmation(response.message);
       setSent(true);
+    } catch (err) {
+      setError(err.message || 'Unable to request a password reset.');
+    } finally {
       setLoading(false);
-    }, 800);
+    }
   };
 
   return (
@@ -43,7 +52,7 @@ export default function ForgotPassword() {
             <div className="space-y-2">
               <h3 className="font-semibold text-white">Check Your Email</h3>
               <p className="text-xs text-[#A3A3A3] leading-relaxed">
-                We sent password reset verification instructions to <strong className="text-white">{email}</strong>.
+                {confirmation}
               </p>
             </div>
             <Link to="/login" className="inline-flex items-center justify-center gap-2 text-xs font-bold text-white hover:underline pt-2">
@@ -52,6 +61,11 @@ export default function ForgotPassword() {
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-5">
+            {error && (
+              <p role="alert" className="rounded-xl border border-[#EF4444]/30 bg-[#EF4444]/10 px-4 py-3 text-xs font-semibold text-[#EF4444]">
+                {error}
+              </p>
+            )}
             <Input
               label="Email Address"
               type="email"

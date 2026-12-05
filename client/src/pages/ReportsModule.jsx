@@ -9,6 +9,7 @@ import LoadingState from '../components/LoadingState';
 import EmptyState from '../components/EmptyState';
 import Toast from '../components/Toast';
 import { FileText, Download, Share2, Eye, Trash2 } from 'lucide-react';
+import { analysisPdfSections, downloadPdf } from '../utils/pdf';
 
 export default function ReportsModule() {
   const [reports, setReports] = useState([]);
@@ -33,6 +34,19 @@ export default function ReportsModule() {
   const handleShare = (id) => {
     navigator.clipboard.writeText(`${window.location.origin}/analysis/${id}`);
     setToastMsg('Report URL copied to clipboard.');
+  };
+
+  const handleDownload = async (id) => {
+    try {
+      const record = await analysisAPI.getRecord(id);
+      downloadPdf({
+        fileName: `patentsense-report-${id}.pdf`,
+        title: record.title,
+        sections: analysisPdfSections(record)
+      });
+    } catch (err) {
+      setToastMsg(`Unable to download report: ${err.message}`);
+    }
   };
 
   const handleDelete = async (id, e) => {
@@ -93,7 +107,7 @@ export default function ReportsModule() {
               View
             </Button>
           </Link>
-          <Button variant="secondary" size="sm" icon={Download} onClick={() => window.print()}>
+          <Button variant="secondary" size="sm" icon={Download} onClick={() => handleDownload(row.id)}>
             Download
           </Button>
           <button

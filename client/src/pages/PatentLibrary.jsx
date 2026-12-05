@@ -95,7 +95,17 @@ export default function PatentLibrary() {
               Open
             </Button>
           </Link>
-          <Link to="/new-analysis" state={{ initialTitle: row.title }}>
+          <Link
+            to="/new-analysis"
+            state={{
+              referencePatent: {
+                id: row.id,
+                title: row.title,
+                patentNumber: row.patent_number,
+                category: row.category
+              }
+            }}
+          >
             <Button variant="secondary" size="sm" icon={Sparkles}>
               Analyze
             </Button>

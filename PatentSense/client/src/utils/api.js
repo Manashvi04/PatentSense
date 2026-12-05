@@ -49,6 +49,13 @@ export const authAPI = {
     return handleResponse(res);
   },
   logout: () => {
+    const token = localStorage.getItem('token');
+    if (token) {
+      fetch(`${API_URL}/api/activity/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` }
+      }).catch(() => {});
+    }
     localStorage.removeItem('token');
     localStorage.removeItem('user');
   },

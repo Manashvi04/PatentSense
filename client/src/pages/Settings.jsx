@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { authAPI } from '../utils/api';
 import Card from '../components/Card';
 import Input from '../components/Input';
@@ -15,12 +15,17 @@ export default function Settings({ user, setUser }) {
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [email] = useState(user?.email || '');
   const [organization, setOrganization] = useState(user?.organization || '');
-  const [role, setRole] = useState(user?.role || 'user');
   
   // Security Section
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [twoFactor, setTwoFactor] = useState(false);
+  const [twoFactorSetup, setTwoFactorSetup] = useState(null);
+  const [twoFactorPassword, setTwoFactorPassword] = useState('');
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [recoveryCodes, setRecoveryCodes] = useState([]);
+  const [twoFactorLoading, setTwoFactorLoading] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
   
   // Preferences Section
   const [emailNotifications, setEmailNotifications] = useState(
@@ -36,6 +41,13 @@ export default function Settings({ user, setUser }) {
   const [profileLoading, setProfileLoading] = useState(false);
   const [passwordLoading, setPasswordLoading] = useState(false);
   const [prefLoading, setPrefLoading] = useState(false);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+
+  useEffect(() => {
+    authAPI.getTwoFactorStatus()
+      .then(({ enabled }) => setTwoFactor(enabled))
+      .catch((err) => showToast(`Unable to load 2FA status: ${err.message}`, 'error'));
+  }, []);
 
   const showToast = (msg, type = 'info') => {
     setToastMsg(msg);
@@ -106,11 +118,83 @@ export default function Settings({ user, setUser }) {
     navigate('/login');
   };
 
-  const handleDeleteAccount = () => {
-    authAPI.logout();
-    setUser(null);
-    setIsDeleteModalOpen(false);
-    navigate('/login');
+  const handleTwoFactorSetup = async () => {
+    if (!twoFactorPassword) {
+      showToast('Enter your current password to set up 2FA.', 'error');
+      return;
+    }
+    setTwoFactorLoading(true);
+    try {
+      const setup = await authAPI.setupTwoFactor(twoFactorPassword);
+      setTwoFactorSetup(setup);
+      showToast('Add the secret to your authenticator app, then verify its code.', 'success');
+    } catch (err) {
+      showToast(`Error: ${err.message}`, 'error');
+    } finally {
+      setTwoFactorLoading(false);
+    }
+  };
+
+  const handleTwoFactorEnable = async () => {
+    setTwoFactorLoading(true);
+    try {
+      const result = await authAPI.enableTwoFactor(twoFactorPassword, twoFactorCode);
+      setTwoFactor(true);
+      setTwoFactorSetup(null);
+      setRecoveryCodes(result.recoveryCodes || []);
+      setTwoFactorPassword('');
+      setTwoFactorCode('');
+      showToast('Two-factor authentication is enabled. Save your recovery codes now.', 'success');
+    } catch (err) {
+      showToast(`Error: ${err.message}`, 'error');
+    } finally {
+      setTwoFactorLoading(false);
+    }
+  };
+
+  const handleTwoFactorDisable = async () => {
+    setTwoFactorLoading(true);
+    try {
+      await authAPI.disableTwoFactor(twoFactorPassword, twoFactorCode);
+      setTwoFactor(false);
+      setRecoveryCodes([]);
+      setTwoFactorPassword('');
+      setTwoFactorCode('');
+      showToast('Two-factor authentication is disabled.', 'success');
+    } catch (err) {
+      showToast(`Error: ${err.message}`, 'error');
+    } finally {
+      setTwoFactorLoading(false);
+    }
+  };
+
+  const handleRecoveryCodesDownload = () => {
+    const blob = new Blob([recoveryCodes.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'patentsense-recovery-codes.txt';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!deletePassword) {
+      showToast('Enter your current password to confirm account deletion.', 'error');
+      return;
+    }
+    setDeleteLoading(true);
+    try {
+      await authAPI.deleteAccount(deletePassword);
+      authAPI.logout();
+      setUser(null);
+      setIsDeleteModalOpen(false);
+      navigate('/login', { replace: true });
+    } catch (err) {
+      showToast(`Error: ${err.message}`, 'error');
+    } finally {
+      setDeleteLoading(false);
+    }
   };
 
   return (
@@ -210,17 +294,68 @@ export default function Settings({ user, setUser }) {
               <div className="flex items-center justify-between">
                 <div>
                   <h4 className="text-xs font-bold text-white">Two-Factor Authentication (2FA)</h4>
-                  <p className="text-[11px] text-[#A3A3A3]">Add an extra layer of security for patent disclosures.</p>
+                  <p className="text-[11px] text-[#A3A3A3]">
+                    {twoFactor ? 'Enabled — sign-in requires your authenticator code.' : 'Protect your account with an authenticator app.'}
+                  </p>
                 </div>
-                <label className="relative inline-flex items-center cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={twoFactor}
-                    onChange={(e) => { setTwoFactor(e.target.checked); showToast(e.target.checked ? '2FA Enabled' : '2FA Disabled'); }}
-                    className="sr-only peer"
-                  />
-                  <div className="w-11 h-6 bg-[#262626] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-white"></div>
-                </label>
+              </div>
+              <Input
+                label="Current Password"
+                type="password"
+                autoComplete="current-password"
+                placeholder="••••••••"
+                value={twoFactorPassword}
+                onChange={(e) => setTwoFactorPassword(e.target.value)}
+              />
+              {(twoFactor || twoFactorSetup) && (
+                <Input
+                  label="Authenticator Code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  placeholder="000000"
+                  value={twoFactorCode}
+                  onChange={(e) => setTwoFactorCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                />
+              )}
+              {!twoFactor && twoFactorSetup && (
+                <div className="space-y-2 rounded-xl border border-[#262626] bg-[#0A0A0A] p-4 text-xs">
+                  <p className="text-[#A3A3A3]">In your authenticator app, add a time-based account using this setup key:</p>
+                  <code className="block break-all font-mono font-bold text-white">{twoFactorSetup.secret}</code>
+                  <p className="text-[#666666]">Keep this key private. It is encrypted in the database after setup.</p>
+                </div>
+              )}
+              {recoveryCodes.length > 0 && (
+                <div role="status" className="space-y-3 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 p-4 text-xs">
+                  <p className="font-bold text-white">Save these recovery codes now. Each code works once.</p>
+                  <div className="grid grid-cols-2 gap-2 font-mono text-white">
+                    {recoveryCodes.map((code) => <code key={code}>{code}</code>)}
+                  </div>
+                  <Button variant="secondary" size="sm" onClick={handleRecoveryCodesDownload}>
+                    Download Recovery Codes
+                  </Button>
+                </div>
+              )}
+              <div className="flex gap-2">
+                {twoFactor ? (
+                  <Button variant="danger" size="sm" loading={twoFactorLoading} onClick={handleTwoFactorDisable}>
+                    Disable 2FA
+                  </Button>
+                ) : twoFactorSetup ? (
+                  <Button variant="primary" size="sm" loading={twoFactorLoading} onClick={handleTwoFactorEnable}>
+                    Verify and Enable
+                  </Button>
+                ) : (
+                  <Button variant="secondary" size="sm" loading={twoFactorLoading} onClick={handleTwoFactorSetup}>
+                    Set Up Authenticator
+                  </Button>
+                )}
+                {twoFactorSetup && (
+                  <Button variant="outline" size="sm" onClick={() => { setTwoFactorSetup(null); setTwoFactorPassword(''); setTwoFactorCode(''); }}>
+                    Cancel Setup
+                  </Button>
+                )}
               </div>
             </div>
           </Card>
@@ -331,11 +466,19 @@ export default function Settings({ user, setUser }) {
           <p className="text-[#A3A3A3]">
             Are you sure you want to permanently delete your PatentSense account? All stored patent novelty reports, vector analysis logs, and saved disclosures will be permanently erased.
           </p>
+          <Input
+            label="Current Password"
+            type="password"
+            value={deletePassword}
+            onChange={(e) => setDeletePassword(e.target.value)}
+            autoComplete="current-password"
+            required
+          />
           <div className="flex justify-end gap-3 pt-4 border-t border-[#262626]">
-            <Button variant="outline" size="sm" onClick={() => setIsDeleteModalOpen(false)}>
+            <Button variant="outline" size="sm" onClick={() => { setIsDeleteModalOpen(false); setDeletePassword(''); }}>
               Cancel
             </Button>
-            <Button variant="danger" size="sm" onClick={handleDeleteAccount}>
+            <Button variant="danger" size="sm" loading={deleteLoading} onClick={handleDeleteAccount}>
               Confirm Delete
             </Button>
           </div>

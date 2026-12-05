@@ -13,6 +13,8 @@ export default function Login({ setUser }) {
   const [error, setError] = useState('');
   const [toastMsg, setToastMsg] = useState('');
   const [loading, setLoading] = useState(false);
+  const [challengeToken, setChallengeToken] = useState('');
+  const [verificationCode, setVerificationCode] = useState('');
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -33,6 +35,11 @@ export default function Login({ setUser }) {
 
     try {
       const data = await authAPI.login(email, password);
+      if (data.requiresTwoFactor) {
+        setChallengeToken(data.challengeToken);
+        setPassword('');
+        return;
+      }
       if (rememberMe) {
         localStorage.setItem('rememberedEmail', email);
       }
@@ -41,6 +48,23 @@ export default function Login({ setUser }) {
       setTimeout(() => navigate('/dashboard'), 500);
     } catch (err) {
       setError(err.message || 'Invalid credentials. Please verify your email and password.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleTwoFactorSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const data = await authAPI.completeTwoFactor(challengeToken, verificationCode);
+      if (rememberMe) localStorage.setItem('rememberedEmail', email);
+      setUser(data.user);
+      setToastMsg('Login successful. Redirecting...');
+      setTimeout(() => navigate('/dashboard'), 500);
+    } catch (err) {
+      setError(err.message || 'The authenticator code could not be verified.');
     } finally {
       setLoading(false);
     }
@@ -117,8 +141,14 @@ export default function Login({ setUser }) {
 
           {/* Form Header */}
           <div className="space-y-2">
-            <h2 className="font-display text-2xl font-bold text-white">Sign In to Your Account</h2>
-            <p className="text-xs text-[#A3A3A3]">Enter your credentials to access your patent intelligence workspace.</p>
+            <h2 className="font-display text-2xl font-bold text-white">
+              {challengeToken ? 'Verify Your Identity' : 'Sign In to Your Account'}
+            </h2>
+            <p className="text-xs text-[#A3A3A3]">
+              {challengeToken
+                ? 'Enter the current six-digit code from your authenticator app.'
+                : 'Enter your credentials to access your patent intelligence workspace.'}
+            </p>
           </div>
 
           {/* Validation error message */}
@@ -129,53 +159,70 @@ export default function Login({ setUser }) {
           )}
 
           {/* Login Form */}
-          <form onSubmit={handleSubmit} className="space-y-5">
-            <Input
-              label="Email Address"
-              type="email"
-              placeholder="attorney@lawfirm.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              icon={Mail}
-              required
-            />
-
-            <Input
-              label="Password"
-              type="password"
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              icon={Lock}
-              required
-            />
-
-            <div className="flex items-center justify-between text-xs">
-              <label className="flex items-center gap-2 cursor-pointer text-[#A3A3A3] hover:text-white">
-                <input
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  className="w-4 h-4 rounded bg-[#0A0A0A] border-[#404040] accent-white cursor-pointer"
-                />
-                <span>Remember me</span>
-              </label>
-
-              <Link to="/forgot-password" className="font-semibold text-white hover:underline">
-                Forgot password?
-              </Link>
-            </div>
-
-            <Button
-              type="submit"
-              variant="primary"
-              size="lg"
-              loading={loading}
-              className="w-full"
-            >
-              {loading ? 'Signing in...' : 'Sign In'}
-            </Button>
-          </form>
+          {challengeToken ? (
+            <form onSubmit={handleTwoFactorSubmit} className="space-y-5">
+              <Input
+                label="Authenticator Code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder="000000"
+                value={verificationCode}
+                onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                icon={ShieldCheck}
+                required
+              />
+              <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
+                Verify and Sign In
+              </Button>
+              <button
+                type="button"
+                onClick={() => { setChallengeToken(''); setVerificationCode(''); setError(''); }}
+                className="w-full text-xs font-semibold text-[#A3A3A3] hover:text-white"
+              >
+                Back to sign in
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-5">
+              <Input
+                label="Email Address"
+                type="email"
+                placeholder="attorney@lawfirm.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                icon={Mail}
+                required
+              />
+              <Input
+                label="Password"
+                type="password"
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                icon={Lock}
+                required
+              />
+              <div className="flex items-center justify-between text-xs">
+                <label className="flex items-center gap-2 cursor-pointer text-[#A3A3A3] hover:text-white">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="w-4 h-4 rounded bg-[#0A0A0A] border-[#404040] accent-white cursor-pointer"
+                  />
+                  <span>Remember me</span>
+                </label>
+                <Link to="/forgot-password" className="font-semibold text-white hover:underline">
+                  Forgot password?
+                </Link>
+              </div>
+              <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
+                {loading ? 'Signing in...' : 'Sign In'}
+              </Button>
+            </form>
+          )}
 
           {/* Footer Link */}
           <div className="text-center text-xs text-[#A3A3A3]">

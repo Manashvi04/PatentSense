@@ -1,0 +1,12 @@
+flowchart LR
+  U[User / Administrator] --> UI[React 19 + Vite client\nPatentSense/client]
+  UI -->|JSON, multipart, bearer token| API[Express API\nport 5000]
+  UI -->|Authenticated page views| ACT[Activity audit]
+  API --> DB[(SQLite)]
+  ACT --> DB
+  API -->|FLASK_URL\nPOST /api/similarity| AI[Nested Flask service\nport 5001]
+  AI --> EMB[all-MiniLM-L6-v2\n384 dimensions]
+  AI --> IDX[FAISS IndexFlatL2\nthen cosine score]
+  API --> DOC[PDF / DOCX / TXT extraction]
+  DB --> SEED[10 local seed records\nprovenance unverified]
+  AI -. root sibling differs .-> ALT[Weighted field cosine\nfixed fallback; not tested path]

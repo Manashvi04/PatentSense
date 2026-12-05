@@ -8,6 +8,7 @@ import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import ForgotPassword from './pages/ForgotPassword';
+import ResetPassword from './pages/ResetPassword';
 
 import Dashboard from './pages/Dashboard';
 import NewAnalysis from './pages/NewAnalysis';
@@ -88,6 +89,10 @@ export default function App() {
         <Route
           path="/forgot-password"
           element={user ? <Navigate to="/dashboard" replace /> : <ForgotPassword />}
+        />
+        <Route
+          path="/reset-password"
+          element={user ? <Navigate to="/dashboard" replace /> : <ResetPassword />}
         />
 
         {/* Protected Dashboard/Console Views */}

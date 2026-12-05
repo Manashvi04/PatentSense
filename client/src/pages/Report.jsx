@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { analysisAPI } from '../utils/api';
 import Gauge from '../components/Gauge';
-import { ArrowLeft, Printer, Shield, Copy, Check } from 'lucide-react';
+import { ArrowLeft, Download, Shield, Copy, Check } from 'lucide-react';
+import { analysisPdfSections, downloadPdf } from '../utils/pdf';
 
 export default function Report() {
   const { id } = useParams();
@@ -26,8 +27,12 @@ export default function Report() {
     loadRecord();
   }, [id]);
 
-  const handlePrint = () => {
-    window.print();
+  const handleDownload = () => {
+    downloadPdf({
+      fileName: `patentsense-report-${record.id}.pdf`,
+      title: record.title,
+      sections: analysisPdfSections(record)
+    });
   };
 
   const handleCopy = () => {
@@ -122,8 +127,8 @@ export default function Report() {
             {copied ? <Check size={16} style={{ color: 'var(--color-success)' }} /> : <Copy size={16} />}
             <span>{copied ? 'Copied!' : 'Copy JSON'}</span>
           </button>
-          <button className="btn btn-primary" onClick={handlePrint}>
-            <Printer size={16} />
+          <button className="btn btn-primary" onClick={handleDownload}>
+            <Download size={16} />
             <span>Download PDF</span>
           </button>
         </div>

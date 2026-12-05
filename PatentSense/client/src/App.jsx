@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
 import Topbar from './components/Topbar';
 
@@ -46,6 +46,27 @@ function ConsoleShell({ user, setUser, children }) {
   );
 }
 
+function PageActivityTracker({ user }) {
+  const location = useLocation();
+
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (!user || !token) return;
+    fetch('/api/activity/page-view', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ page: location.pathname })
+    }).catch(() => {
+      // Activity tracking should not interrupt normal navigation.
+    });
+  }, [user, location.pathname]);
+
+  return null;
+}
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -69,6 +90,7 @@ export default function App() {
 
   return (
     <Router>
+      <PageActivityTracker user={user} />
       <Routes>
         {/* Public SaaS Landing Page */}
         <Route
@@ -205,11 +227,11 @@ export default function App() {
         />
         <Route
           path="/admin"
-          element={
+          element={user?.role === 'admin' ? (
             <ConsoleShell user={user} setUser={setUser}>
               <AdminDashboard />
             </ConsoleShell>
-          }
+          ) : <Navigate to="/dashboard" replace />}
         />
 
         {/* Fallback routes */}

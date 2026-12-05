@@ -1,7 +1,7 @@
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 
-const dbPath = path.join(__dirname, 'patentsense.db');
+const dbPath = process.env.PATENTSENSE_DB_PATH || path.join(__dirname, 'patentsense.db');
 
 let db;
 const dbInitializedPromise = new Promise((resolve, reject) => {
@@ -31,6 +31,9 @@ function createTables(resolve, reject) {
         theme TEXT DEFAULT 'dark',
         notifications INTEGER DEFAULT 1,
         language TEXT DEFAULT 'en',
+        two_factor_enabled INTEGER NOT NULL DEFAULT 0,
+        two_factor_secret TEXT,
+        two_factor_setup_secret TEXT,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
     `);
@@ -57,6 +60,7 @@ function createTables(resolve, reject) {
         user_id INTEGER NOT NULL,
         title TEXT NOT NULL,
         abstract TEXT NOT NULL,
+        claims TEXT NOT NULL DEFAULT '',
         description TEXT NOT NULL,
         technology_domain TEXT,
         keywords TEXT,
@@ -96,10 +100,78 @@ function createTables(resolve, reject) {
       )
     `, (err) => {
       if (err) reject(err);
-      else {
-        console.log('Database schemas verified and initialized.');
+      else migrateUserSecurityColumns()
+        .then(() => migrateAnalysisClaimsColumn())
+        .then(() => db.run(`
+          CREATE TABLE IF NOT EXISTS password_reset_tokens (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            token_hash TEXT NOT NULL UNIQUE,
+            expires_at DATETIME NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id)
+          )
+        `, (migrationError) => {
+          if (migrationError) reject(migrationError);
+          else {
+            db.run(`
+              CREATE TABLE IF NOT EXISTS two_factor_recovery_codes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                code_hash TEXT NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(user_id, code_hash),
+                FOREIGN KEY (user_id) REFERENCES users(id)
+              )
+            `, (recoveryMigrationError) => {
+              if (recoveryMigrationError) reject(recoveryMigrationError);
+              else {
+                console.log('Database schemas verified and initialized.');
+                resolve();
+              }
+            });
+          }
+        }))
+        .catch(reject);
+    });
+  });
+}
+
+function migrateAnalysisClaimsColumn() {
+  return new Promise((resolve, reject) => {
+    db.all('PRAGMA table_info(analysis_history)', (err, columns) => {
+      if (err) return reject(err);
+      if (columns.some(column => column.name === 'claims')) return resolve();
+      db.run('ALTER TABLE analysis_history ADD COLUMN claims TEXT NOT NULL DEFAULT \'\'', migrationError => {
+        if (migrationError) return reject(migrationError);
         resolve();
-      }
+      });
+    });
+  });
+}
+
+function migrateUserSecurityColumns() {
+  return new Promise((resolve, reject) => {
+    db.all('PRAGMA table_info(users)', (err, columns) => {
+      if (err) return reject(err);
+      const existing = new Set(columns.map(column => column.name));
+      const migrations = [
+        ['two_factor_enabled', 'INTEGER NOT NULL DEFAULT 0'],
+        ['two_factor_secret', 'TEXT'],
+        ['two_factor_setup_secret', 'TEXT']
+      ];
+      const missing = migrations.filter(([name]) => !existing.has(name));
+      if (missing.length === 0) return resolve();
+
+      const addNextColumn = () => {
+        if (missing.length === 0) return resolve();
+        const [name, definition] = missing.shift();
+        db.run(`ALTER TABLE users ADD COLUMN ${name} ${definition}`, (migrationError) => {
+          if (migrationError) return reject(migrationError);
+          addNextColumn();
+        });
+      };
+      addNextColumn();
     });
   });
 }
@@ -138,10 +210,17 @@ const all = (sql, params = []) => {
   });
 };
 
+const exec = (sql) => {
+  return dbInitializedPromise.then(() => new Promise((resolve, reject) => {
+    db.exec(sql, (err) => err ? reject(err) : resolve());
+  }));
+};
+
 module.exports = {
   db,
   dbInitializedPromise,
   run,
   get,
-  all
+  all,
+  exec
 };

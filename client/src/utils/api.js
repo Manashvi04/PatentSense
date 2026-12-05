@@ -12,6 +12,16 @@ const getHeaders = () => {
 };
 
 const handleResponse = async (response) => {
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.includes('json')) {
+    if (!response.ok) {
+      if (response.status === 404) {
+        throw new Error('API endpoint not found. Restart the PatentSense server and try again.');
+      }
+      throw new Error(`Request failed with status ${response.status}. The server returned an unexpected response.`);
+    }
+    throw new Error('The server returned an unexpected response. Please try again.');
+  }
   const data = await response.json();
   if (!response.ok) {
     throw new Error(data.error || 'Request failed');
@@ -33,6 +43,79 @@ export const authAPI = {
       localStorage.setItem('user', JSON.stringify(data.user));
     }
     return data;
+  },
+
+  completeTwoFactor: async (challengeToken, code) => {
+    const res = await fetch(`${API_URL}/api/auth/two-factor/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ challengeToken, code })
+    });
+    const data = await handleResponse(res);
+    if (data.token) {
+      localStorage.setItem('token', data.token);
+      localStorage.setItem('user', JSON.stringify(data.user));
+    }
+    return data;
+  },
+
+  requestPasswordReset: async (email) => {
+    const res = await fetch(`${API_URL}/api/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    return handleResponse(res);
+  },
+
+  resetPassword: async (token, newPassword) => {
+    const res = await fetch(`${API_URL}/api/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, newPassword })
+    });
+    return handleResponse(res);
+  },
+
+  getTwoFactorStatus: async () => {
+    const res = await fetch(`${API_URL}/api/auth/two-factor/status`, { headers: getHeaders() });
+    return handleResponse(res);
+  },
+
+  setupTwoFactor: async (currentPassword) => {
+    const res = await fetch(`${API_URL}/api/auth/two-factor/setup`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ currentPassword })
+    });
+    return handleResponse(res);
+  },
+
+  enableTwoFactor: async (currentPassword, code) => {
+    const res = await fetch(`${API_URL}/api/auth/two-factor/enable`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ currentPassword, code })
+    });
+    return handleResponse(res);
+  },
+
+  disableTwoFactor: async (currentPassword, code) => {
+    const res = await fetch(`${API_URL}/api/auth/two-factor/disable`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ currentPassword, code })
+    });
+    return handleResponse(res);
+  },
+
+  deleteAccount: async (currentPassword) => {
+    const res = await fetch(`${API_URL}/api/auth/account`, {
+      method: 'DELETE',
+      headers: getHeaders(),
+      body: JSON.stringify({ currentPassword })
+    });
+    return handleResponse(res);
   },
 
   register: async (email, password, fullName) => {
@@ -104,11 +187,28 @@ export const authAPI = {
 
 // ─── Analysis API ─────────────────────────────────────────────────────────────
 export const analysisAPI = {
-  submit: async (title, abstract, description, technologyDomain, keywords) => {
+  submit: async (title, abstract, description, technologyDomain, keywords, claims = '', referencePatentId) => {
     const res = await fetch(`${API_URL}/api/analysis/submit`, {
       method: 'POST',
       headers: getHeaders(),
-      body: JSON.stringify({ title, abstract, description, technologyDomain, keywords })
+      body: JSON.stringify({ title, abstract, claims, description, technologyDomain, keywords, referencePatentId })
+    });
+    return handleResponse(res);
+  },
+
+  submitUpload: async (file, technologyDomain, keywords = [], referencePatentId) => {
+    const headers = {};
+    const token = localStorage.getItem('token');
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const formData = new FormData();
+    formData.append('document', file);
+    if (technologyDomain) formData.append('technologyDomain', technologyDomain);
+    formData.append('keywords', JSON.stringify(keywords));
+    if (referencePatentId) formData.append('referencePatentId', String(referencePatentId));
+    const res = await fetch(`${API_URL}/api/analysis/upload`, {
+      method: 'POST',
+      headers,
+      body: formData
     });
     return handleResponse(res);
   },

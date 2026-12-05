@@ -8,13 +8,15 @@ import Badge from '../components/Badge';
 import Button from '../components/Button';
 import LoadingState from '../components/LoadingState';
 import EmptyState from '../components/EmptyState';
-import { FileText, Award, Layers, ShieldCheck, Plus, ExternalLink, Download, ArrowRight } from 'lucide-react';
+import { FileText, Award, Layers, ShieldCheck, ExternalLink, Download, ArrowRight } from 'lucide-react';
+import { analysisPdfSections, downloadPdf } from '../utils/pdf';
 
 export default function Dashboard() {
   const [stats, setStats] = useState(null);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [chartFilter, setChartFilter] = useState('7Days');
+  const [downloadError, setDownloadError] = useState('');
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -72,6 +74,20 @@ export default function Dashboard() {
 
   const chartData = getChartData();
 
+  const handleDownload = async (id) => {
+    setDownloadError('');
+    try {
+      const record = await analysisAPI.getRecord(id);
+      downloadPdf({
+        fileName: `patentsense-report-${id}.pdf`,
+        title: record.title,
+        sections: analysisPdfSections(record)
+      });
+    } catch (err) {
+      setDownloadError(`Unable to download this report: ${err.message}`);
+    }
+  };
+
   const getNoveltyVariant = (score) => {
     if (score >= 75) return 'highNovelty';
     if (score >= 45) return 'mediumNovelty';
@@ -127,7 +143,7 @@ export default function Dashboard() {
             </Button>
           </Link>
           <button
-            onClick={() => window.print()}
+            onClick={() => handleDownload(row.id)}
             title="Download PDF"
             className="p-1.5 rounded-lg border border-[#262626] bg-[#0A0A0A] text-[#A3A3A3] hover:text-white hover:border-[#404040]"
           >
@@ -149,16 +165,16 @@ export default function Dashboard() {
   return (
     <div className="flex-1 p-8 space-y-8 bg-[#000000] text-[#D4D4D4] overflow-y-auto max-w-7xl mx-auto w-full">
       {/* Header Banner */}
+      {downloadError && (
+        <p role="alert" className="rounded-xl border border-[#EF4444]/30 bg-[#EF4444]/10 px-4 py-3 text-xs font-semibold text-[#EF4444]">
+          {downloadError}
+        </p>
+      )}
       <div className="flex justify-between items-center flex-wrap gap-4 border-b border-[#262626] pb-6">
         <div>
           <h1 className="font-display font-extrabold text-2xl text-white tracking-tight">IP Intelligence Dashboard</h1>
           <p className="text-xs text-[#A3A3A3] mt-1">Review comparative scores, analyze novelty ratios, and access saved reports.</p>
         </div>
-        <Link to="/new-analysis">
-          <Button variant="primary" size="md" icon={Plus}>
-            + New Patent Analysis
-          </Button>
-        </Link>
       </div>
 
       {/* 4 Compact KPI Cards — all real data */}

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { analysisAPI } from '../utils/api';
+import { analysisAPI, savedPatentsAPI } from '../utils/api';
 import Gauge from '../components/Gauge';
 import Card from '../components/Card';
 import Badge from '../components/Badge';
@@ -9,13 +9,16 @@ import DataTable from '../components/DataTable';
 import Modal from '../components/Modal';
 import LoadingState from '../components/LoadingState';
 import Toast from '../components/Toast';
-import { ArrowLeft, Printer, Heart, Share2, Download, ExternalLink, Sparkles, Layers, ShieldCheck, Eye } from 'lucide-react';
+import { ArrowLeft, Bookmark, Share2, Download, Sparkles, ShieldCheck } from 'lucide-react';
+import { analysisPdfSections, downloadPdf } from '../utils/pdf';
 
 export default function AnalysisResult() {
   const { id } = useParams();
   const [record, setRecord] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [isFavorite, setIsFavorite] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [isSaved, setIsSaved] = useState(false);
+  const [savingPatent, setSavingPatent] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const [activeModalMatch, setActiveModalMatch] = useState(null);
 
@@ -24,9 +27,18 @@ export default function AnalysisResult() {
       try {
         const data = await analysisAPI.getRecord(id);
         setRecord(data);
-        setIsFavorite(data.isFavorite || false);
+        if (data.closestPatent?.id) {
+          try {
+            const savedStatus = await savedPatentsAPI.checkSaved(data.closestPatent.id);
+            setIsSaved(savedStatus.isSaved);
+          } catch (err) {
+            console.error('Failed to check saved patent status:', err);
+            setToastMsg(`Could not check saved status: ${err.message}`);
+          }
+        }
       } catch (err) {
         console.error("Fetch record error:", err);
+        setLoadError('This analysis report could not be loaded. It may have been deleted or is unavailable.');
       } finally {
         setLoading(false);
       }
@@ -42,69 +54,94 @@ export default function AnalysisResult() {
     );
   }
 
-  // Realistic sample fallback data if backend item not pre-loaded
-  const sampleRecord = record || {
-    id: id || "scan-8710",
-    title: "AI-Based Medical Imaging Diagnostic System",
-    patent_number: "US-2026-0182491-A1",
-    technology_domain: "AI / Healthcare",
-    created_at: new Date().toISOString(),
-    noveltyScore: 87,
-    similarityPercentage: 13,
-    classification: "HIGH NOVELTY",
-    abstract: "A high-performance deep neural network processor configured to evaluate optical coherent tomography scans, synthesizing volumetric tissue layers in real-time.",
-    explanation: "The submitted patent disclosure demonstrates strong structural novelty (87%). Key neural network layer topology and sensor integration metrics exhibit minimal overlap with existing prior art references.",
+  if (!record) {
+    return (
+      <div className="flex-1 p-8 bg-[#000000] text-[#D4D4D4]">
+        <Card className="p-8 space-y-4">
+          <h1 className="font-display font-bold text-xl text-white">Report unavailable</h1>
+          <p>{loadError || 'This analysis report could not be found.'}</p>
+          <Link to="/my-analyses">
+            <Button variant="outline" size="sm" icon={ArrowLeft}>Back to Analyses</Button>
+          </Link>
+        </Card>
+      </div>
+    );
+  }
+
+  const noveltyScore = Number(record.noveltyScore ?? record.novelty_score ?? 0);
+  const similarityPercentage = Number(record.similarityPercentage ?? record.similarity_percentage ?? 0);
+  const closestPatent = record.closestPatent || {};
+  const topMatches = Array.isArray(record.topMatches) ? record.topMatches : [];
+  const sampleRecord = {
+    ...record,
+    patent_number: record.patent_number || `PS-${record.id}`,
+    technology_domain: record.technology_domain || record.technologyDomain || 'Not specified',
+    noveltyScore,
+    similarityPercentage,
+    classification: record.classification || `${noveltyScore >= 75 ? 'HIGH' : noveltyScore >= 45 ? 'MEDIUM' : 'LOW'} NOVELTY`,
+    explanation: record.explanation || record.aiSummary || 'No detailed assessment is available for this analysis.',
     closestPatent: {
-      title: "Optical Coherence Tomography Processing Apparatus",
-      patent_number: "US12345678",
-      applicant: "MedTech Innovations Inc.",
-      filing_date: "2024-03-15",
-      publication_date: "2025-09-20",
-      similarity: 82,
-      matching_concepts: ["Optical coherence tomography", "Volumetric layer processing"],
-      differences: ["Real-time deep synthesis pipeline", "Custom sensor interface array"]
+      ...closestPatent,
+      title: closestPatent.title || 'No prior-art reference available',
+      patent_number: closestPatent.patent_number || 'Not available',
+      applicant: closestPatent.applicant || closestPatent.assignee || 'Not available',
+      filing_date: closestPatent.filing_date || 'Not available',
+      publication_date: closestPatent.publication_date || 'Not available',
+      matching_concepts: Array.isArray(closestPatent.matching_concepts) ? closestPatent.matching_concepts : [],
+      differences: Array.isArray(closestPatent.differences) ? closestPatent.differences : []
     },
-    topMatches: [
-      {
-        patent_number: "US12345678",
-        title: "Optical Coherence Tomography Processing Apparatus",
-        similarity: 82,
-        publication_date: "2025-09-20",
-        technology: "Healthcare AI",
-        relevance: "High"
-      },
-      {
-        patent_number: "US98765432",
-        title: "Neural Network Image Filtration System",
-        similarity: 34,
-        publication_date: "2024-11-10",
-        technology: "Machine Learning",
-        relevance: "Medium"
-      },
-      {
-        patent_number: "US11223344",
-        title: "Volumetric Medical Signal Synthesizer",
-        similarity: 19,
-        publication_date: "2023-06-04",
-        technology: "Biomedical Devices",
-        relevance: "Low"
-      }
-    ],
-    yourClaim: "Claim 1. An AI-based medical imaging system comprising a neural processor configured to analyze volumetric tissue scans, generate multi-dimensional vector maps, and output diagnostic probability scores in real-time.",
-    priorArtClaim: "Claim 1. An optical scanner apparatus comprising an image processor configured to acquire scan data and format two-dimensional tissue cross-sections.",
-    matchingConcepts: ["Tissue scan acquisition", "Processor-driven diagnostic data mapping"],
-    uniqueConcepts: ["Multi-dimensional vector map synthesis", "Real-time diagnostic probability scoring"],
-    aiAssessment: "Claim 1 shares several technical concepts with the identified prior art, while additional limitations regarding real-time vector map synthesis may differentiate the invention."
+    topMatches: topMatches.map((match) => ({
+      ...match,
+      title: match.title || `Patent ${match.id || ''}`,
+      patent_number: match.patent_number || 'Not available',
+      similarity: Number(match.similarity ?? match.similarities?.overall ?? 0),
+      publication_date: match.publication_date || 'Not available',
+      technology: match.technology || record.technologyDomain || 'Not specified',
+      relevance: match.relevance || (match.similarity >= 50 ? 'High' : match.similarity >= 30 ? 'Medium' : 'Low')
+    })),
+    yourClaim: record.yourClaim || record.claims || 'No claims were recorded for this report. Submit a new analysis with claim text for claim-specific comparison.',
+    priorArtDisclosure: record.priorArtDisclosure || 'No reference abstract is available for this report.',
+    uniqueConcepts: Array.isArray(record.uniqueConcepts) ? record.uniqueConcepts : [],
+    matchingConcepts: Array.isArray(record.matchingConcepts) ? record.matchingConcepts : [],
+    aiAssessment: record.aiAssessment || record.aiSummary || 'No assessment text is available.'
   };
 
-  const handleFavoriteToggle = () => {
-    setIsFavorite(!isFavorite);
-    setToastMsg(!isFavorite ? "Report saved to favorites." : "Removed from saved reports.");
+  const handleSaveToggle = async () => {
+    const patentId = record.closestPatent?.id;
+    if (!patentId) {
+      setToastMsg('No prior-art patent is available to save.');
+      return;
+    }
+    setSavingPatent(true);
+    try {
+      if (isSaved) {
+        await savedPatentsAPI.remove(patentId);
+        setIsSaved(false);
+        setToastMsg('Patent removed from your saved patents.');
+      } else {
+        await savedPatentsAPI.save(patentId);
+        setIsSaved(true);
+        setToastMsg('Patent saved to your saved patents.');
+      }
+    } catch (err) {
+      setToastMsg(`Error: ${err.message}`);
+    } finally {
+      setSavingPatent(false);
+    }
   };
 
   const handleShare = () => {
     navigator.clipboard.writeText(window.location.href);
     setToastMsg("Report link copied to clipboard.");
+  };
+
+  const handleDownload = () => {
+    downloadPdf({
+      fileName: `patentsense-report-${sampleRecord.id}.pdf`,
+      title: sampleRecord.title,
+      sections: analysisPdfSections(sampleRecord)
+    });
+    setToastMsg('PDF report downloaded.');
   };
 
   const similarTableColumns = [
@@ -194,19 +231,20 @@ export default function AnalysisResult() {
         {/* Action Controls */}
         <div className="flex items-center gap-3 no-print">
           <Button
-            variant={isFavorite ? 'primary' : 'outline'}
+            variant={isSaved ? 'primary' : 'outline'}
             size="sm"
-            icon={Heart}
-            onClick={handleFavoriteToggle}
+            icon={Bookmark}
+            loading={savingPatent}
+            onClick={handleSaveToggle}
           >
-            {isFavorite ? 'Saved' : 'Save Patent'}
+            {isSaved ? 'Saved' : 'Save Patent'}
           </Button>
 
           <Button variant="outline" size="sm" icon={Share2} onClick={handleShare}>
             Share
           </Button>
 
-          <Button variant="primary" size="sm" icon={Printer} onClick={() => window.print()}>
+          <Button variant="primary" size="sm" icon={Download} onClick={handleDownload}>
             Download PDF
           </Button>
         </div>
@@ -221,7 +259,7 @@ export default function AnalysisResult() {
           
           <div className="pt-2 border-t border-[#262626] w-full text-center space-y-1">
             <span className="text-xs font-bold text-white uppercase block">{sampleRecord.classification}</span>
-            <span className="text-[11px] text-[#A3A3A3] block">13% Prior Art Overlap Detected</span>
+            <span className="text-[11px] text-[#A3A3A3] block">{sampleRecord.similarityPercentage}% Prior Art Overlap Detected</span>
           </div>
         </Card>
 
@@ -260,7 +298,7 @@ export default function AnalysisResult() {
         <div className="border-b border-[#262626] pb-4 flex justify-between items-center flex-wrap gap-4">
           <div>
             <h3 className="font-display font-bold text-xl text-white">Prior Art Analysis</h3>
-            <p className="text-xs text-[#A3A3A3] mt-0.5">Closest reference publication in target technical domain.</p>
+            <p className="text-xs text-[#A3A3A3] mt-0.5">Closest reference publication selected by the similarity analysis.</p>
           </div>
           <Button variant="outline" size="sm" onClick={() => setActiveModalMatch(sampleRecord.closestPatent)}>
             View Detailed Comparison
@@ -293,6 +331,9 @@ export default function AnalysisResult() {
               {sampleRecord.closestPatent.matching_concepts.map((c, i) => (
                 <Badge key={i} variant="neutral">{c}</Badge>
               ))}
+              {sampleRecord.closestPatent.matching_concepts.length === 0 && (
+                <span className="text-xs text-[#A3A3A3]">No direct shared technical terms were found in the available text.</span>
+              )}
             </div>
           </div>
           <div className="p-4 rounded-xl border border-[#262626] bg-[#0A0A0A] space-y-2">
@@ -301,6 +342,9 @@ export default function AnalysisResult() {
               {sampleRecord.closestPatent.differences.map((d, i) => (
                 <Badge key={i} variant="completed">{d}</Badge>
               ))}
+              {sampleRecord.closestPatent.differences.length === 0 && (
+                <span className="text-xs text-[#A3A3A3]">No distinct terms could be separated from the available reference text.</span>
+              )}
             </div>
           </div>
         </div>
@@ -309,8 +353,8 @@ export default function AnalysisResult() {
       {/* Section: Claim Comparison (Split Screen) */}
       <Card className="space-y-6 p-8">
         <div className="border-b border-[#262626] pb-4">
-          <h3 className="font-display font-bold text-xl text-white">Claim Comparison</h3>
-          <p className="text-xs text-[#A3A3A3] mt-0.5">Side-by-side technical evaluation against closest prior art disclosures.</p>
+          <h3 className="font-display font-bold text-xl text-white">Claim &amp; Disclosure Comparison</h3>
+          <p className="text-xs text-[#A3A3A3] mt-0.5">Text-based comparison of submitted claims with the closest reference publication.</p>
         </div>
 
         {/* Split Screen */}
@@ -318,19 +362,22 @@ export default function AnalysisResult() {
           {/* Left: Your Patent Claim */}
           <div className="p-5 rounded-xl border border-[#262626] bg-[#0A0A0A] space-y-3 flex flex-col justify-between">
             <div>
-              <span className="text-xs font-bold text-white uppercase tracking-wider block mb-2">Your Patent Claim</span>
+              <span className="text-xs font-bold text-white uppercase tracking-wider block mb-2">Submitted Claim(s)</span>
               <p className="text-xs text-[#D4D4D4] leading-relaxed font-mono bg-[#1A1A1A] p-3 rounded-lg border border-[#262626]">
                 {sampleRecord.yourClaim}
               </p>
             </div>
             <div className="pt-2">
-              <span className="text-[10px] font-bold text-[#A3A3A3] uppercase block mb-1">Unique Concepts</span>
+              <span className="text-[10px] font-bold text-[#A3A3A3] uppercase block mb-1">Distinct Terms in Submission</span>
               <div className="flex flex-wrap gap-1">
                 {sampleRecord.uniqueConcepts.map((uc, idx) => (
                   <span key={idx} className="px-2 py-0.5 rounded bg-white/10 text-white text-[10px] font-semibold border border-white/20">
                     {uc}
                   </span>
                 ))}
+                {sampleRecord.uniqueConcepts.length === 0 && (
+                  <span className="text-xs text-[#A3A3A3]">No distinct terms identified.</span>
+                )}
               </div>
             </div>
           </div>
@@ -338,10 +385,11 @@ export default function AnalysisResult() {
           {/* Right: Prior Art Claim */}
           <div className="p-5 rounded-xl border border-[#262626] bg-[#0A0A0A] space-y-3 flex flex-col justify-between">
             <div>
-              <span className="text-xs font-bold text-[#A3A3A3] uppercase tracking-wider block mb-2">Prior Art Claim ({sampleRecord.closestPatent.patent_number})</span>
+              <span className="text-xs font-bold text-[#A3A3A3] uppercase tracking-wider block mb-2">Prior Art Abstract ({sampleRecord.closestPatent.patent_number})</span>
               <p className="text-xs text-[#A3A3A3] leading-relaxed font-mono bg-[#1A1A1A] p-3 rounded-lg border border-[#262626]">
-                {sampleRecord.priorArtClaim}
+                {sampleRecord.priorArtDisclosure}
               </p>
+              <p className="text-[10px] text-[#A3A3A3] mt-2">The local reference dataset does not include the publication&apos;s claims, so its abstract is shown instead.</p>
             </div>
             <div className="pt-2">
               <span className="text-[10px] font-bold text-[#A3A3A3] uppercase block mb-1">Matching Concepts</span>
@@ -351,6 +399,9 @@ export default function AnalysisResult() {
                     {mc}
                   </span>
                 ))}
+                {sampleRecord.matchingConcepts.length === 0 && (
+                  <span className="text-xs text-[#A3A3A3]">No direct shared technical terms were found.</span>
+                )}
               </div>
             </div>
           </div>
@@ -360,9 +411,9 @@ export default function AnalysisResult() {
         <div className="p-5 rounded-xl border border-[#404040] bg-[#1A1A1A] space-y-2">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-white" />
-            <span className="text-xs font-bold text-white uppercase tracking-wider">AI Assessment</span>
+            <span className="text-xs font-bold text-white uppercase tracking-wider">Text Comparison Notes</span>
             <span className="text-[10px] text-[#A3A3A3] uppercase tracking-widest border border-[#404040] px-2 py-0.5 rounded-full ml-auto">
-              AI-generated assessment
+              Based on available text
             </span>
           </div>
           <p className="text-xs text-[#D4D4D4] leading-relaxed italic">
@@ -381,8 +432,16 @@ export default function AnalysisResult() {
           <div className="space-y-4 text-xs text-[#D4D4D4]">
             <h4 className="font-bold text-white text-sm">{activeModalMatch.title}</h4>
             <p className="text-[#A3A3A3] leading-relaxed">
-              Detailed vector embedding analysis indicates a high conceptual match in claim structures regarding automated optical signals.
+              This comparison uses the submitted disclosure and the reference patent&apos;s available abstract and description. The reference dataset does not contain patent claims.
             </p>
+            <div>
+              <span className="font-bold text-white">Shared concepts:</span>{' '}
+              {activeModalMatch.matching_concepts?.join(', ') || 'No direct shared technical terms found.'}
+            </div>
+            <div>
+              <span className="font-bold text-white">Distinct disclosure terms:</span>{' '}
+              {activeModalMatch.differences?.join(', ') || 'No distinct terms identified.'}
+            </div>
             <div className="pt-4 border-t border-[#262626] flex justify-end">
               <Button variant="primary" size="sm" onClick={() => setActiveModalMatch(null)}>
                 Close Comparison

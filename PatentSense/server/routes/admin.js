@@ -9,11 +9,6 @@ const verifyAdmin = async (req, res, next) => {
   try {
     const user = await get("SELECT role FROM users WHERE id = ?", [req.user.id]);
     if (!user || user.role !== 'admin') {
-      // In local environments, if there is only 1 user, let them pass as admin to prevent locking
-      const usersCount = await get("SELECT COUNT(*) as count FROM users");
-      if (usersCount.count <= 1) {
-        return next();
-      }
       return res.status(403).json({ error: 'Access denied. Administrative access required.' });
     }
     next();
@@ -27,6 +22,7 @@ router.get('/stats', authenticateToken, verifyAdmin, async (req, res) => {
   try {
     const usersCount = await get("SELECT COUNT(*) as count FROM users");
     const scansCount = await get("SELECT COUNT(*) as count FROM analysis_history");
+    const patentsCount = await get("SELECT COUNT(*) as count FROM patents");
     const avgNovelty = await get("SELECT AVG(novelty_score) as avg FROM analysis_history");
 
     // Real user growth: registrations per day for the last 7 days
@@ -65,6 +61,7 @@ router.get('/stats', authenticateToken, verifyAdmin, async (req, res) => {
     res.json({
       totalUsers: usersCount.count,
       totalSearches: scansCount.count,
+      totalPatents: patentsCount.count,
       avgNovelty: avgNovelty.avg ? Math.round(avgNovelty.avg) : 0,
       userGrowth: buildDayMap(userGrowthRows),
       searchTrends: buildDayMap(searchTrendRows)
@@ -90,9 +87,17 @@ router.put('/users/:id/role', authenticateToken, verifyAdmin, async (req, res) =
   if (!['user', 'admin'].includes(role)) {
     return res.status(400).json({ error: 'Invalid role specified.' });
   }
+  const targetId = Number(req.params.id);
+  if (!Number.isSafeInteger(targetId) || targetId < 1) {
+    return res.status(400).json({ error: 'Invalid user ID.' });
+  }
+  if (targetId === req.user.id) {
+    return res.status(400).json({ error: 'You cannot change your own role.' });
+  }
   try {
-    await run("UPDATE users SET role = ? WHERE id = ?", [role, req.params.id]);
-    await logActivity('INFO', `User ID ${req.params.id} role updated to '${role}' by admin ID ${req.user.id}.`, req.user.id);
+    const result = await run("UPDATE users SET role = ? WHERE id = ?", [role, targetId]);
+    if (!result.changes) return res.status(404).json({ error: 'User not found.' });
+    await logActivity('INFO', `User ID ${targetId} role updated to '${role}' by admin ID ${req.user.id}.`, req.user.id);
     res.json({ success: true, message: `User role successfully updated to ${role}.` });
   } catch (err) {
     res.status(500).json({ error: 'Failed to update user role.' });
@@ -119,20 +124,13 @@ router.delete('/users/:id', authenticateToken, verifyAdmin, async (req, res) => 
 router.get('/logs', authenticateToken, verifyAdmin, async (req, res) => {
   try {
     const logs = await all(
-      "SELECT level, message, created_at as timestamp FROM activity_logs ORDER BY created_at DESC LIMIT 50"
+      `SELECT activity_logs.level, activity_logs.message,
+              activity_logs.created_at as timestamp, activity_logs.user_id,
+              users.email as actor_email
+       FROM activity_logs
+       LEFT JOIN users ON users.id = activity_logs.user_id
+       ORDER BY activity_logs.created_at DESC, activity_logs.id DESC LIMIT 100`
     );
-
-    // Seed some startup logs if table is empty
-    if (logs.length === 0) {
-      const staticLogs = [
-        { timestamp: new Date(Date.now() - 50000).toISOString(), level: "INFO", message: "User authentication token issued successfully" },
-        { timestamp: new Date(Date.now() - 300000).toISOString(), level: "INFO", message: "SQLite seeded with reference patents successfully" },
-        { timestamp: new Date(Date.now() - 600000).toISOString(), level: "WARNING", message: "Python similarity engine offline, falling back to local JS TF-IDF matching" },
-        { timestamp: new Date(Date.now() - 900000).toISOString(), level: "INFO", message: "Server connection established on port 5000" }
-      ];
-      return res.json(staticLogs);
-    }
-
     res.json(logs);
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch activity logs.' });
