@@ -30,6 +30,7 @@ export default function Settings({ user, setUser }) {
   const [toastMsg, setToastMsg] = useState('');
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [passwordLoading, setPasswordLoading] = useState(false);
 
   const handleProfileSave = async (e) => {
     e.preventDefault();
@@ -46,15 +47,28 @@ export default function Settings({ user, setUser }) {
     }
   };
 
-  const handlePasswordChange = (e) => {
+  const handlePasswordChange = async (e) => {
     e.preventDefault();
     if (!currentPassword || !newPassword) {
       setToastMsg("Please enter both current and new password.");
       return;
     }
-    setToastMsg("Password changed successfully.");
-    setCurrentPassword('');
-    setNewPassword('');
+    if (newPassword.length < 6) {
+      setToastMsg('New password must be at least 6 characters.');
+      return;
+    }
+
+    setPasswordLoading(true);
+    try {
+      const result = await authAPI.changePassword(currentPassword, newPassword);
+      setToastMsg(result.message || 'Password changed successfully.');
+      setCurrentPassword('');
+      setNewPassword('');
+    } catch (err) {
+      setToastMsg(err.message || 'Unable to change password.');
+    } finally {
+      setPasswordLoading(false);
+    }
   };
 
   const handleLogout = () => {
@@ -160,12 +174,14 @@ export default function Settings({ user, setUser }) {
                   placeholder="Minimum 8 characters"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
+                  minLength={6}
+                  required
                 />
               </div>
 
               <div className="pt-2">
-                <Button type="submit" variant="secondary" size="md">
-                  Update Password
+                <Button type="submit" variant="secondary" size="md" loading={passwordLoading} disabled={passwordLoading}>
+                  {passwordLoading ? 'Updating Password…' : 'Update Password'}
                 </Button>
               </div>
             </form>

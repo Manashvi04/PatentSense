@@ -60,6 +60,14 @@ export const authAPI = {
     });
     return handleResponse(res);
   },
+  changePassword: async (currentPassword, newPassword) => {
+    const res = await fetch(`${API_URL}/api/auth/change-password`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify({ currentPassword, newPassword })
+    });
+    return handleResponse(res);
+  },
   getMe: async () => {
     const res = await fetch(`${API_URL}/api/auth/me`, { headers: getHeaders() });
     return handleResponse(res);
