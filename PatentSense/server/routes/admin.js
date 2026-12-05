@@ -125,6 +125,7 @@ router.get('/logs', authenticateToken, verifyAdmin, async (req, res) => {
   try {
     const logs = await all(
       `SELECT activity_logs.level, activity_logs.message,
+              strftime('%Y-%m-%dT%H:%M:%fZ', activity_logs.created_at) as timestamp_utc,
               activity_logs.created_at as timestamp, activity_logs.user_id,
               users.email as actor_email
        FROM activity_logs
@@ -137,11 +138,82 @@ router.get('/logs', authenticateToken, verifyAdmin, async (req, res) => {
   }
 });
 
+// Admin notifications are actionable system alerts and user feedback. Read state
+// is stored per administrator so one admin cannot clear another admin's inbox.
+router.get('/notifications', authenticateToken, verifyAdmin, async (req, res) => {
+  try {
+    const unreadOnly = req.query.unreadOnly === 'true';
+    const notifications = await all(
+      `SELECT activity_logs.id, activity_logs.level, activity_logs.message,
+              strftime('%Y-%m-%dT%H:%M:%fZ', activity_logs.created_at) as created_at_utc,
+              users.email as actor_email,
+              CASE WHEN reads.activity_log_id IS NULL THEN 0 ELSE 1 END as is_read,
+              strftime('%Y-%m-%dT%H:%M:%fZ', reads.read_at) as read_at_utc
+       FROM activity_logs
+       LEFT JOIN users ON users.id = activity_logs.user_id
+       LEFT JOIN admin_notification_reads reads
+         ON reads.activity_log_id = activity_logs.id AND reads.admin_user_id = ?
+       WHERE activity_logs.level IN ('WARNING', 'ERROR', 'FEEDBACK')
+         AND (? = 0 OR reads.activity_log_id IS NULL)
+       ORDER BY activity_logs.created_at DESC, activity_logs.id DESC
+       LIMIT 100`,
+      [req.user.id, unreadOnly ? 1 : 0]
+    );
+    res.json(notifications);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch admin notifications.' });
+  }
+});
+
+router.patch('/notifications/:id', authenticateToken, verifyAdmin, async (req, res) => {
+  const notificationId = Number(req.params.id);
+  const { is_read: isRead } = req.body;
+  if (!Number.isSafeInteger(notificationId) || notificationId < 1 || typeof isRead !== 'boolean') {
+    return res.status(400).json({ error: 'A valid notification ID and boolean is_read value are required.' });
+  }
+
+  try {
+    const notification = await get(
+      "SELECT id FROM activity_logs WHERE id = ? AND level IN ('WARNING', 'ERROR', 'FEEDBACK')",
+      [notificationId]
+    );
+    if (!notification) return res.status(404).json({ error: 'Notification not found.' });
+
+    if (isRead) {
+      await run(
+        'INSERT OR IGNORE INTO admin_notification_reads (activity_log_id, admin_user_id) VALUES (?, ?)',
+        [notificationId, req.user.id]
+      );
+    } else {
+      await run(
+        'DELETE FROM admin_notification_reads WHERE activity_log_id = ? AND admin_user_id = ?',
+        [notificationId, req.user.id]
+      );
+    }
+    res.json({ success: true, id: notificationId, is_read: isRead });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update notification.' });
+  }
+});
+
+router.post('/notifications/read-all', authenticateToken, verifyAdmin, async (req, res) => {
+  try {
+    const result = await run(
+      `INSERT OR IGNORE INTO admin_notification_reads (activity_log_id, admin_user_id)
+       SELECT id, ? FROM activity_logs WHERE level IN ('WARNING', 'ERROR', 'FEEDBACK')`,
+      [req.user.id]
+    );
+    res.json({ success: true, updated: result.changes });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to mark notifications as read.' });
+  }
+});
+
 // Feedback: stored in activity_logs with level='FEEDBACK' (real persistence)
 router.get('/feedback', authenticateToken, verifyAdmin, async (req, res) => {
   try {
     const feedbackRows = await all(
-      "SELECT id, message, created_at FROM activity_logs WHERE level = 'FEEDBACK' ORDER BY created_at DESC LIMIT 20"
+      "SELECT id, message, strftime('%Y-%m-%dT%H:%M:%fZ', created_at) as created_at_utc FROM activity_logs WHERE level = 'FEEDBACK' ORDER BY created_at DESC LIMIT 20"
     );
     res.json(feedbackRows);
   } catch (err) {

@@ -100,7 +100,18 @@ function createTables(resolve, reject) {
       )
     `, (err) => {
       if (err) reject(err);
-      else migrateUserSecurityColumns()
+      else db.run(`
+        CREATE TABLE IF NOT EXISTS admin_notification_reads (
+          activity_log_id INTEGER NOT NULL,
+          admin_user_id INTEGER NOT NULL,
+          read_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (activity_log_id, admin_user_id),
+          FOREIGN KEY (activity_log_id) REFERENCES activity_logs(id) ON DELETE CASCADE,
+          FOREIGN KEY (admin_user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+      `, notificationMigrationError => {
+        if (notificationMigrationError) return reject(notificationMigrationError);
+        migrateUserSecurityColumns()
         .then(() => migrateAnalysisClaimsColumn())
         .then(() => db.run(`
           CREATE TABLE IF NOT EXISTS password_reset_tokens (
@@ -133,6 +144,7 @@ function createTables(resolve, reject) {
           }
         }))
         .catch(reject);
+      });
     });
   });
 }

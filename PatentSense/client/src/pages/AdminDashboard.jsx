@@ -5,7 +5,21 @@ import DataTable from '../components/DataTable';
 import Badge from '../components/Badge';
 import Button from '../components/Button';
 import Toast from '../components/Toast';
-import { ShieldCheck, Users, Activity, FileText, CheckCircle } from 'lucide-react';
+import { ShieldCheck, Users, Activity, FileText, CheckCircle, Bell, Check, CheckCheck, RotateCw } from 'lucide-react';
+
+function formatLocalDateTime(value) {
+  if (!value) return 'Time unavailable';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Time unavailable';
+  return new Intl.DateTimeFormat(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short'
+  }).format(date);
+}
 
 async function readResponse(response) {
   const data = await response.json().catch(() => ({}));
@@ -17,7 +31,10 @@ export default function AdminDashboard() {
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
   const [logs, setLogs] = useState([]);
-  const [feedback, setFeedback] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [notificationFilter, setNotificationFilter] = useState('all');
+  const [notificationBusyId, setNotificationBusyId] = useState(null);
+  const [markingAllRead, setMarkingAllRead] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [toastMsg, setToastMsg] = useState('');
@@ -28,16 +45,16 @@ export default function AdminDashboard() {
     try {
       const token = localStorage.getItem('token');
       const headers = { Authorization: `Bearer ${token}` };
-      const [statsData, usersData, logsData, feedbackData] = await Promise.all([
+      const [statsData, usersData, logsData, notificationsData] = await Promise.all([
         fetch('/api/admin/stats', { headers }).then(readResponse),
         fetch('/api/admin/users', { headers }).then(readResponse),
         fetch('/api/admin/logs', { headers }).then(readResponse),
-        fetch('/api/admin/feedback', { headers }).then(readResponse)
+        fetch('/api/admin/notifications', { headers }).then(readResponse)
       ]);
       setStats(statsData);
       setUsers(usersData);
       setLogs(logsData);
-      setFeedback(feedbackData);
+      setNotifications(notificationsData);
     } catch (err) {
       setError(err.message || 'Could not load administrative data.');
     } finally {
@@ -56,12 +73,54 @@ export default function AdminDashboard() {
           headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
         });
         setLogs(await readResponse(response));
+        const notificationsResponse = await fetch('/api/admin/notifications', {
+          headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+        });
+        setNotifications(await readResponse(notificationsResponse));
       } catch (err) {
         setError(err.message || 'Could not refresh activity.');
       }
     }, 10000);
     return () => window.clearInterval(timer);
   }, []);
+
+  async function updateNotificationReadState(notificationId, isRead) {
+    setNotificationBusyId(notificationId);
+    try {
+      const response = await fetch(`/api/admin/notifications/${notificationId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${localStorage.getItem('token')}`
+        },
+        body: JSON.stringify({ is_read: isRead })
+      });
+      await readResponse(response);
+      setNotifications(current => current.map(item =>
+        item.id === notificationId ? { ...item, is_read: isRead ? 1 : 0 } : item
+      ));
+    } catch (err) {
+      setToastMsg(err.message || 'Could not update notification.');
+    } finally {
+      setNotificationBusyId(null);
+    }
+  }
+
+  async function markAllNotificationsRead() {
+    setMarkingAllRead(true);
+    try {
+      const response = await fetch('/api/admin/notifications/read-all', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+      });
+      await readResponse(response);
+      setNotifications(current => current.map(item => ({ ...item, is_read: 1 })));
+    } catch (err) {
+      setToastMsg(err.message || 'Could not mark notifications as read.');
+    } finally {
+      setMarkingAllRead(false);
+    }
+  }
 
   async function handleRoleToggle(userId, currentRole) {
     setBusyUserId(userId);
@@ -110,6 +169,10 @@ export default function AdminDashboard() {
       )
     }
   ];
+  const unreadCount = notifications.filter(item => !item.is_read).length;
+  const visibleNotifications = notificationFilter === 'unread'
+    ? notifications.filter(item => !item.is_read)
+    : notifications;
 
   return (
     <div className="flex-1 p-8 bg-[#000000] text-[#D4D4D4] overflow-y-auto max-w-7xl mx-auto w-full space-y-8">
@@ -144,13 +207,78 @@ export default function AdminDashboard() {
 
         <div className="space-y-6">
           <Card className="p-6 space-y-4">
+            <div className="flex items-center justify-between gap-3 border-b border-[#262626] pb-3">
+              <h2 className="font-display font-bold text-base text-white flex items-center gap-2">
+                <Bell className="w-4 h-4" /> Notifications
+                <span className="rounded-full bg-white text-black px-2 py-0.5 text-[10px]">{unreadCount} unread</span>
+              </h2>
+              <button
+                type="button"
+                onClick={markAllNotificationsRead}
+                disabled={unreadCount === 0 || markingAllRead}
+                className="text-xs text-[#D4D4D4] hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {markingAllRead ? 'Saving…' : 'Mark all read'}
+              </button>
+            </div>
+            <div className="flex items-center gap-2" role="group" aria-label="Filter notifications">
+              {['all', 'unread'].map(filter => (
+                <button
+                  key={filter}
+                  type="button"
+                  aria-pressed={notificationFilter === filter}
+                  onClick={() => setNotificationFilter(filter)}
+                  className={`rounded-full px-3 py-1 text-xs capitalize ${notificationFilter === filter ? 'bg-white text-black' : 'bg-[#171717] text-[#A3A3A3] hover:text-white'}`}
+                >
+                  {filter}
+                </button>
+              ))}
+            </div>
+            <div className="space-y-3 max-h-[360px] overflow-y-auto pr-1" aria-live="polite">
+              {visibleNotifications.map(item => (
+                <article
+                  key={item.id}
+                  className={`rounded-lg border p-3 ${item.is_read ? 'border-[#262626] bg-black' : 'border-[#525252] bg-[#141414]'}`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wide text-[#A3A3A3]">
+                        <span>{item.level}</span>
+                        {!item.is_read && <span className="h-1.5 w-1.5 rounded-full bg-sky-400" aria-label="Unread" />}
+                      </div>
+                      <p className="mt-1 text-sm text-white break-words">{item.message}</p>
+                      <p className="mt-1 text-xs text-[#777]">{item.actor_email || 'System'} · {formatLocalDateTime(item.created_at_utc)}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => updateNotificationReadState(item.id, !item.is_read)}
+                      disabled={notificationBusyId === item.id}
+                      aria-label={item.is_read ? 'Mark notification as unread' : 'Mark notification as read'}
+                      title={item.is_read ? 'Mark as unread' : 'Mark as read'}
+                      className="shrink-0 rounded-md p-2 text-[#A3A3A3] hover:bg-[#262626] hover:text-white disabled:opacity-40"
+                    >
+                      {item.is_read ? <RotateCw className="h-4 w-4" /> : <Check className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </article>
+              ))}
+              {visibleNotifications.length === 0 && (
+                <div className="py-5 text-center text-sm text-[#777]">
+                  <CheckCheck className="mx-auto mb-2 h-5 w-5" />
+                  {notificationFilter === 'unread' ? 'You are all caught up.' : 'No admin alerts or feedback yet.'}
+                </div>
+              )}
+            </div>
+          </Card>
+
+          <Card className="p-6 space-y-4">
             <h2 className="font-display font-bold text-base text-white border-b border-[#262626] pb-3">Recent Activity</h2>
             <div className="space-y-4 max-h-[420px] overflow-y-auto pr-1">
               {logs.map((log, index) => (
                 <div className="space-y-1 text-xs" key={`${log.timestamp}-${index}`}>
                   <div className="flex justify-between gap-3 items-center text-[10px] font-bold text-[#A3A3A3]">
                     <span>[{log.level}] {log.actor_email || 'Unauthenticated'}</span>
-                    <span>{new Date(log.timestamp).toLocaleString()}</span>
+                    <span title={log.timestamp_utc}>{formatLocalDateTime(log.timestamp_utc)}</span>
                   </div>
                   <p className="text-[11px] text-[#A3A3A3] font-mono leading-normal pl-2 border-l border-[#404040]">{log.message}</p>
                 </div>
@@ -159,15 +287,6 @@ export default function AdminDashboard() {
             </div>
           </Card>
 
-          <Card className="p-6 space-y-3">
-            <h2 className="font-display font-bold text-base text-white border-b border-[#262626] pb-3">User Feedback</h2>
-            {feedback.length ? feedback.map(item => (
-              <div key={item.id} className="border-b border-[#262626] pb-3 text-sm">
-                <p>{item.message}</p>
-                <time className="text-xs text-[#777]">{new Date(item.created_at).toLocaleString()}</time>
-              </div>
-            )) : <p className="text-sm text-[#777]">No feedback has been submitted.</p>}
-          </Card>
         </div>
       </div>
     </div>
