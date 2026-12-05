@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "AI-Powered Patent Novelty & Similarity Analysis Platform",
   "scripts": {
-    "server": "npm start --prefix server",
+    "server": "node server/server.js",
     "client": "npm run dev --prefix client",
     "dev": "concurrently \"npm run server\" \"npm run client\""
   },

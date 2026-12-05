@@ -14,15 +14,15 @@ PatentSense is a research/demo aid. Its scores and text comparisons are not a pa
 
 | Layer | Technology | Location |
 |---|---|---|
-| Frontend | React 19, JavaScript/JSX, Vite 8, React Router 7, Tailwind CSS 3, Lucide icons | `PatentSense/client/` |
+| Frontend | React 19, JavaScript/JSX, Vite 8, React Router 7, Tailwind CSS 3, Lucide icons | `client/` |
 | Backend API | Node.js, Express 4 | `PatentSense/server/` |
 | Database | SQLite via `sqlite3`; database file is `PatentSense/server/db/patentsense.db` | `PatentSense/server/db/` |
-| Similarity service | Python, Flask, Flask-CORS, NumPy, Sentence Transformers | `PatentSense/ai_service/` |
+| Similarity service | Python, Flask, Flask-CORS, NumPy, Sentence Transformers; FAISS is used by one service copy | `PatentSense/ai_service/` and `ai_service/` |
 | Document extraction | `pdf-parse` for PDF, Mammoth for DOCX, UTF-8 decoding for TXT | `PatentSense/server/routes/analysis.js` |
-| Report output | Browser print dialog | `PatentSense/client/` |
+| PDF report output | jsPDF and html2canvas | `client/` |
 | Tests | Node.js built-in test runner (`node --test`) | `tests/` |
 
-The canonical and only application source is under `PatentSense/`. Root-level duplicate `client/` and `ai_service/` directories have been removed. The client package scripts are `npm run dev`, `npm run build`, and `npm run lint`. The API package script is `npm start`.
+The client package scripts are `npm run dev`, `npm run build`, and `npm run lint`. The API package script is `npm start`.
 
 ## 3. Main user functionality
 
@@ -66,7 +66,14 @@ The API returns a novelty score, similarity score, closest reference, and top ma
 
 ### Embedding model
 
-The canonical Flask implementation at `PatentSense/ai_service/app.py` loads the Hugging Face Sentence Transformers model **`all-MiniLM-L6-v2`** when available. It embeds concatenated title, abstract, and description text, uses a FAISS `IndexFlatL2` index to retrieve up to five candidates (or all candidates when requested), and reports cosine similarity for retrieved embeddings. The response's title, abstract, and description component values are currently zero; only the overall cosine value is calculated. If the model cannot load, similarity requests return HTTP 503 rather than fabricated scores. The API defaults to `FLASK_URL=http://localhost:5001`.
+The Flask implementation loads the Hugging Face Sentence Transformers model **`all-MiniLM-L6-v2`** when the dependency and model are available. Its text embeddings are compared with cosine similarity in the nested service implementation. The sibling service implementation builds a FAISS `IndexFlatL2` index over candidate embeddings and then computes cosine similarity for returned candidates.
+
+There are currently two different implementations, and they should not be treated as interchangeable:
+
+- `PatentSense/ai_service/app.py` computes per-field title/abstract/description cosine scores and weights them 20%/40%/40%. If the model cannot load, its fallback currently returns fixed similarity values (22/18/14/17), which are simulation values, not analysis.
+- `ai_service/app.py` uses a FAISS top-five retrieval step, then computes cosine scores for returned documents. Its per-field values are currently zero, and if model loading fails its request path still attempts to use the missing model rather than providing a valid measured fallback.
+
+The API defaults to `FLASK_URL=http://localhost:5001`; verify which service file is actually launched for that URL. Consolidating the two implementations is important before relying on scores.
 
 The Express API sends the submitted title, abstract, description, and (when present) claims to the configured Flask endpoint. If a user selected a library reference, Express uses that reference's returned similarity score as the report's closest-reference score. Otherwise it selects the highest-scoring candidate.
 
@@ -169,7 +176,7 @@ The server initializes the schema and applies column migrations at startup, then
 3. **Reference claims are absent.** The local patent schema has abstract/description but no source claims. Reports therefore compare the submitted claims against available reference disclosure text (typically its abstract), not actual source-patent claims.
 4. **Text comparison is lexical.** Token/bigram overlap cannot reliably identify legal claim scope, technical equivalence, anticipation, or infringement.
 5. **PDF extraction is text-based.** Scanned/image-only PDFs need OCR; OCR is not currently implemented. Section extraction depends on document headings and may not identify every formatting style.
-6. **Similarity-score detail needs improvement.** The canonical service calculates cosine similarity from concatenated fields; its per-field scores are currently zero. Add genuine field-level scoring only with a defined method, and evaluate rankings on a labeled corpus before making retrieval-quality claims.
+6. **Similarity-service copies/configuration need consolidation.** The repository contains both `ai_service/app.py` and `PatentSense/ai_service/app.py`, with different field scoring, retrieval, and fallback behavior (details above). Confirm `FLASK_URL` and the launched service's working directory, consolidate to one canonical service, and replace simulation values with an explicit unavailable/error response so they cannot be mistaken for analysis.
 7. **Top-match behavior and scale need review.** Validate that selected-reference scoring is always available from the AI response and handle larger corpora using an explicit retrieval/reranking design.
 8. **Production hardening.** Remove the single-user admin bypass, use a secrets manager/environment-specific secrets, configure production CORS/HTTPS and SMTP, add rate limits/monitoring, and validate backup/restore procedures.
 9. **Coverage gaps.** Continue expanding tests for OCR (after implementation), DOCX/PDF edge cases, two-factor recovery, password reset email, administrative authorization, concurrent submissions, and browser end-to-end flows.
@@ -183,28 +190,28 @@ From the repository root in PowerShell:
 npm start --prefix PatentSense/server
 
 # Terminal 2: frontend development server
-npm run dev --prefix PatentSense/client
+npm run dev --prefix client
 
 # Terminal 3: Python similarity service
 # Activate the environment containing PatentSense/ai_service/requirements.txt,
 # then start the selected canonical Flask app on port 5001.
 ```
 
-The backend reads `PatentSense/server/.env`; use `.env.example` as a template. Ensure `FLASK_URL` points to the Flask service actually running on port 5001. The production Express server serves `PatentSense/client/dist`, so build the client before relying on that static production path:
+The backend reads `PatentSense/server/.env`; use `.env.example` as a template. Ensure `FLASK_URL` points to the Flask service actually running on port 5001. The production Express server serves `client/dist`, so build the client before relying on that static production path:
 
 ```powershell
-npm run build --prefix PatentSense/client
+npm run build --prefix client
 ```
 
 If port 5000 is already occupied by the API, do not start a second copy; stop/restart the existing API process or use its current instance.
 
 ## 9. Project paths
 
-- Frontend: `PatentSense/client/src/`
-- Frontend routes: `PatentSense/client/src/App.jsx`
-- Frontend API client: `PatentSense/client/src/utils/api.js`
-- Main analysis UI: `PatentSense/client/src/pages/NewAnalysis.jsx`, `Pipeline.jsx`, `AnalysisResult.jsx`
-- Patent Library: `PatentSense/client/src/pages/PatentLibrary.jsx`
+- Frontend: `client/src/`
+- Frontend routes: `client/src/App.jsx`
+- Frontend API client: `client/src/utils/api.js`
+- Main analysis UI: `client/src/pages/NewAnalysis.jsx`, `Pipeline.jsx`, `AnalysisResult.jsx`
+- Patent Library: `client/src/pages/PatentLibrary.jsx`
 - API server: `PatentSense/server/server.js`
 - Analysis API: `PatentSense/server/routes/analysis.js`
 - Authentication API: `PatentSense/server/routes/auth.js`
@@ -212,5 +219,5 @@ If port 5000 is already occupied by the API, do not start a second copy; stop/re
 - SQLite schema/migrations: `PatentSense/server/db/database.js`
 - Seed corpus: `PatentSense/server/db/seed.js`
 - Comparison text processing: `PatentSense/server/utils/patentComparison.js`
-- Python similarity service: `PatentSense/ai_service/app.py`
+- Python similarity service: `PatentSense/ai_service/app.py` and sibling `ai_service/app.py`
 - Tests: `tests/unit/` and `tests/runtime-validation/`
